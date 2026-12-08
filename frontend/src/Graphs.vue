@@ -1,0 +1,66 @@
+<!-- 文件名称：Graphs.vue | 生成日期：2026-11-27 | 修改日期：2026-11-27 | 版本：v0.261115 | 作者：JUN
+备注：本程序由AI辅助完成。用途：图形树、持久化分组及批量管理；注意：端口停采清理历史，移组不删除历史。 -->
+<script setup lang="ts">
+import {computed,onMounted,onUnmounted,ref,watch} from 'vue'
+import {ElMessage,ElMessageBox} from 'element-plus'
+import {api} from './api'
+import {bandwidthUnit,bandwidthUnits,formatBandwidth} from './bandwidth'
+import TrafficGraph from './TrafficGraph.vue'
+import MetricGraphSetup from './MetricGraphSetup.vue'
+const metricDialog=ref(false)
+const emit=defineEmits(['create'])
+const items=ref<any[]>([]),groups=ref<any[]>([]),query=ref(''),deviceId=ref(0),graphId=ref<number|string>(0),groupId=ref('*'),favorites=ref(false),mode=ref('preview'),hours=ref(24),page=ref(1),loading=ref(false)
+const selected=ref<any[]>([]),destination=ref('')
+const groupDialog=ref(false),groupGraph=ref<any>(),graphGroup=ref(''),savingGroup=ref(false)
+function groupNode(id:string,name:string){const graphs=items.value.filter(graph=>graph.group_id===id);const deviceIds=[...new Set(graphs.map(graph=>graph.device_id))];return {id:id?'group-'+id:'ungrouped',label:`${name} (${graphs.length})`,group:id,children:deviceIds.map(device=>({id:`group-${id}-device-${device}`,label:graphs.find(graph=>graph.device_id===device)?.device_name,device,group:id,graphIds:graphs.filter(graph=>graph.device_id===device).map(graph=>graph.id),children:graphs.filter(graph=>graph.device_id===device).map(graph=>({id:`group-${id}-graph-${graph.id}`,label:graph.interface,graph}))}))}}
+const contextMenu=ref<any>(null),moving=ref(false)
+function movableIds(data:any){return data.graph?[data.graph.id]:data.device?(data.graphIds||items.value.filter(graph=>graph.device_id===data.device).map(graph=>graph.id)):[]}
+function closeContextMenu(){contextMenu.value=null}
+function treeContext(event:MouseEvent,data:any){event.preventDefault();closeContextMenu();const ids=movableIds(data);if(!ids.length)return;contextMenu.value={ids,label:data.label,x:Math.max(8,Math.min(event.clientX,window.innerWidth-260)),y:Math.max(8,Math.min(event.clientY,window.innerHeight-300))}}
+async function moveGraphs(ids:(string|number)[],target:string){if(moving.value||!ids.length)return;moving.value=true;closeContextMenu();try{await api('/graphs/assignment','PUT',{interface_ids:ids,group_id:target});ElMessage.success(`已移动 ${ids.length} 个图形`)}catch(e:any){error(e)}finally{await load();moving.value=false}}
+function allowDrag(node:any){return !moving.value&&movableIds(node.data).length>0}
+function allowDrop(dragging:any,target:any,type:string){return !moving.value&&type==='inner'&&target.data.group!==undefined&&!target.data.device&&movableIds(dragging.data).length>0}
+function dropNode(dragging:any,target:any){const ids=movableIds(dragging.data);moveGraphs(ids,target.data.group)}
+const ungroupedGraphs=computed(()=>items.value.filter(graph=>!graph.group_id))
+const devices=computed(()=>Array.from(new Map(ungroupedGraphs.value.map(g=>[g.device_id,{id:g.device_id,name:g.device_name}])).values()))
+const filtered=computed(()=>items.value.filter(g=>(!deviceId.value||g.device_id===deviceId.value)&&(!graphId.value||g.id===graphId.value)&&(groupId.value==='*'||g.group_id===groupId.value)&&(!favorites.value||g.favorite)&&`${g.title} ${g.host} ${g.interface}`.toLowerCase().includes(query.value.toLowerCase())))
+const visible=computed(()=>filtered.value.slice((page.value-1)*6,page.value*6))
+const tree=computed(()=>[
+ {id:'all',label:`所有图形 (${items.value.length})`},
+ {id:'groups',label:'自定义分组',children:[groupNode('','未分组'),...groups.value.map(group=>groupNode(group.id,group.name))]},
+ ...devices.value.map(d=>({id:'device-'+d.id,label:d.name,device:d.id,group:'',graphIds:ungroupedGraphs.value.filter(g=>g.device_id===d.id).map(g=>g.id),children:ungroupedGraphs.value.filter(g=>g.device_id===d.id).map(g=>({id:'port-'+g.id,label:g.interface,graph:g}))}))])
+const currentGroup=computed(()=>groups.value.find(g=>g.id===groupId.value))
+async function load(){loading.value=true;try{const [catalog,list]=await Promise.all([api('/graphs'),api('/graphs/groups')]);items.value=catalog;groups.value=list;selected.value=[]}catch(e:any){ElMessage.error(e.message)}finally{loading.value=false}}
+function error(e:any){if(e!=='cancel'&&e!=='close')ElMessage.error(e.message||'操作失败')}
+async function favorite(g:any){try{await api('/graphs/'+g.id,'PUT',{title:g.custom_title,favorite:!g.favorite});g.favorite=!g.favorite}catch(e:any){error(e)}}
+async function rename(g:any){try{const result=await ElMessageBox.prompt('留空使用默认图形标题','修改图形标题',{inputValue:g.custom_title,inputValidator:v=>v.length<=160||'最多160个字符',confirmButtonText:'保存',cancelButtonText:'取消'});await api('/graphs/'+g.id,'PUT',{title:result.value,favorite:g.favorite});await load()}catch(e:any){error(e)}}
+async function editGroup(existing?:any){try{const result=await ElMessageBox.prompt('请输入分组名称','图形分组',{inputValue:existing?.name||'',inputValidator:v=>!!v.trim()&&v.trim().length<=80||'请输入1至80个字符',confirmButtonText:'保存',cancelButtonText:'取消'});await api('/graphs/groups'+(existing?'/'+existing.id:''),existing?'PUT':'POST',{name:result.value.trim()});await load()}catch(e:any){error(e)}}
+async function deleteGroup(){const g=currentGroup.value;if(!g)return;try{await ElMessageBox.confirm(`删除“${g.name}”？图形将移至未分组，采集和历史保留。`,'删除分组',{confirmButtonText:'删除',cancelButtonText:'取消',type:'warning'});await api('/graphs/groups/'+g.id,'DELETE');groupId.value='*';await load()}catch(e:any){error(e)}}
+async function assign(){try{await api('/graphs/assignment','PUT',{interface_ids:selected.value.map(g=>g.id),group_id:destination.value});await load();ElMessage.success('已保存图形分组')}catch(e:any){error(e)}}
+function openGroup(graph:any){groupGraph.value=graph;graphGroup.value=graph.group_id||'';groupDialog.value=true}
+async function saveGraphGroup(){if(!groupGraph.value||savingGroup.value)return;savingGroup.value=true;try{await api('/graphs/assignment','PUT',{interface_ids:[groupGraph.value.id],group_id:graphGroup.value});groupDialog.value=false;await load();ElMessage.success('图形分组已保存')}catch(e:any){error(e)}finally{savingGroup.value=false}}
+function choose(node:any){closeContextMenu();query.value='';favorites.value=false;graphId.value=0;deviceId.value=0;groupId.value='*';if(node.graph){graphId.value=node.graph.id;deviceId.value=node.graph.device_id}else{if(node.group!==undefined)groupId.value=node.group;if(node.device)deviceId.value=node.device}}
+function view(g:any){choose({graph:g});mode.value='preview'}
+watch([query,deviceId,graphId,groupId,favorites,mode],()=>{page.value=1;selected.value=[]})
+watch(()=>filtered.value.length,()=>{page.value=Math.min(page.value,Math.max(1,Math.ceil(filtered.value.length/6)))})
+watch(page,()=>selected.value=[])
+onMounted(()=>{load();window.addEventListener('click',closeContextMenu);window.addEventListener('resize',closeContextMenu);window.addEventListener('scroll',closeContextMenu,true)})
+onUnmounted(()=>{window.removeEventListener('click',closeContextMenu);window.removeEventListener('resize',closeContextMenu);window.removeEventListener('scroll',closeContextMenu,true)})
+</script>
+<template>
+ <section class="panel graph-workspace" v-loading="loading">
+ <aside class="graph-tree"><h3>图形树</h3><el-button text type="primary" @click="favorites=!favorites">{{favorites?'显示全部':'★ 收藏图形'}}</el-button><el-button text @click="editGroup()">新增分组</el-button><el-tree :data="tree" node-key="id" :default-expanded-keys="['groups']" :props="{label:'label',children:'children'}" highlight-current draggable :allow-drag="allowDrag" :allow-drop="allowDrop" :expand-on-click-node="false" @node-click="choose" @node-contextmenu="treeContext" @node-drop="dropNode"/></aside>
+ <Teleport to="body"><div v-if="contextMenu" class="graph-context-menu" role="menu" :style="{left:contextMenu.x+'px',top:contextMenu.y+'px'}" @click.stop><b>{{contextMenu.label}}</b><small>移动 {{contextMenu.ids.length}} 个图形到分组</small><div class="graph-context-targets"><button role="menuitem" @click="moveGraphs(contextMenu.ids,'')">未分组</button><button v-for="group in groups" :key="group.id" role="menuitem" @click="moveGraphs(contextMenu.ids,group.id)">{{group.name}}</button></div></div></Teleport>
+ <div class="graph-content"><div class="graph-toolbar"><el-input v-model="query" placeholder="搜索图形、接口或地址" clearable/><el-select v-model="bandwidthUnit" class="bandwidth-unit" aria-label="带宽单位" title="带宽显示单位"><el-option v-for="u in bandwidthUnits" :key="u.value" :value="u.value" :label="u.label"/></el-select><el-select v-model="hours"><el-option v-for="[value,label] in [[1,'1小时'],[6,'6小时'],[24,'24小时'],[168,'7天'],[720,'30天']]" :key="value" :value="value" :label="label"/></el-select><el-radio-group v-model="mode"><el-radio-button value="preview">预览模式</el-radio-button><el-radio-button value="list">列表模式</el-radio-button></el-radio-group><el-button @click="load">刷新</el-button><el-button @click="metricDialog=true">设备指标图形</el-button><el-button type="primary" @click="emit('create',deviceId)">端口流量图形</el-button></div>
+ <p class="muted">共 {{filtered.length}} 个图形 · {{currentGroup?.name||'端口流量与手动选择的设备指标图形'}} · 端口停采自动移除图形并清理历史 <template v-if="currentGroup"><el-button link @click="editGroup(currentGroup)">重命名分组</el-button><el-button link type="danger" @click="deleteGroup">删除分组</el-button></template></p>
+ <div v-if="mode==='list'" class="graph-toolbar"><span>已选 {{selected.length}} 个</span><el-select v-model="destination" placeholder="目标分组"><el-option label="未分组" value=""/><el-option v-for="g in groups" :key="g.id" :value="g.id" :label="g.name"/></el-select><el-button :disabled="!selected.length" @click="assign">移动到分组</el-button><small class="muted">勾选当前页图形后批量移动</small></div>
+ <div v-if="mode==='preview'" class="graph-grid"><article v-for="g in visible" :key="g.id" class="graph-card"><div class="graph-card-heading"><b :title="g.title">{{g.title}}</b><el-button text :type="g.favorite?'warning':'info'" @click="favorite(g)">{{g.favorite?'★':'☆'}}</el-button><el-button link @click="rename(g)">标题</el-button><el-button link type="primary" @click="openGroup(g)">分组</el-button></div><small class="muted">{{g.host}} · {{g.interface}} · {{g.enabled&&g.device_enabled?'采集中':'已停采'}}</small><div class="graph-group-label">分组：{{groups.find(group=>group.id===g.group_id)?.name||'未分组'}}</div><TrafficGraph :graph="{...g,billing:null}" :hours="hours"/><template v-if="g.billing"><h4>95带宽图形</h4><TrafficGraph :graph="g" :hours="hours"/></template></article></div>
+ <el-table v-else :data="visible" row-key="id" @selection-change="selected=$event"><el-table-column type="selection" width="45"/><el-table-column prop="title" label="图形名称" min-width="200" show-overflow-tooltip/><el-table-column prop="device_name" label="设备"/><el-table-column prop="interface" label="接口 / 指标"/><el-table-column label="分组" min-width="110" show-overflow-tooltip><template #default="{row}">{{groups.find(g=>g.id===row.group_id)?.name||'未分组'}}</template></el-table-column><el-table-column label="状态"><template #default="{row}">{{row.enabled&&row.device_enabled?'采集中':'已停采'}}</template></el-table-column><el-table-column label="操作" width="220"><template #default="{row}"><el-button link @click="view(row)">查看</el-button><el-button link type="primary" @click="openGroup(row)">分组</el-button><el-button link @click="rename(row)">标题</el-button><el-button link @click="favorite(row)">{{row.favorite?'取消收藏':'收藏'}}</el-button></template></el-table-column></el-table>
+ <el-empty v-if="!filtered.length" description="暂无匹配图形，可创建图形或调整筛选条件"/>
+ <el-pagination v-model:current-page="page" :page-size="6" layout="total, prev, pager, next" :total="filtered.length"/>
+ </div></section><el-dialog v-model="metricDialog" title="选择设备指标图形" width="760px" append-to-body destroy-on-close :close-on-click-modal="false"><MetricGraphSetup :initial-device="deviceId||undefined" @saved="metricDialog=false;load()"/></el-dialog>
+<el-dialog v-model="groupDialog" title="设置图形分组" width="440px" append-to-body :close-on-click-modal="false"><p>{{groupGraph?.title}}</p><el-form label-position="top"><el-form-item label="目标分组"><el-select v-model="graphGroup" aria-label="图形目标分组"><el-option label="未分组" value=""/><el-option v-for="group in groups" :key="group.id" :value="group.id" :label="group.name"/></el-select></el-form-item></el-form><template #footer><el-button type="primary" :loading="savingGroup" @click="saveGraphGroup">保存分组</el-button></template></el-dialog>
+</template>
+<style>
+.graph-context-menu{position:fixed;z-index:4000;width:248px;padding:10px;background:#fff;border:1px solid #e7ebf3;border-radius:9px;box-shadow:0 8px 30px #26324a26}.graph-context-menu b,.graph-context-menu small{display:block;padding:4px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.graph-context-menu small{color:#8a94a7;font-size:12px}.graph-context-targets{max-height:210px;overflow:auto}.graph-context-targets button{display:block;width:100%;text-align:left;border:0;background:transparent;padding:9px;border-radius:5px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.graph-context-targets button:hover{background:#eef1ff;color:#526ff2}.graph-tree .el-tree-node.is-drop-inner>.el-tree-node__content{background:#e5ecff;outline:1px solid #526ff2}
+</style>

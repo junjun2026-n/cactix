@@ -1,0 +1,32 @@
+# 文件名称：compose.yaml | 生成/修改日期：2026-11-27 | 版本：v0.261115 | 作者：JUN
+# 备注：本程序由AI辅助完成。用途：应用与PostgreSQL启动；注意：先填写.env。
+services:
+  app:
+    build: .
+    sysctls:
+      net.ipv4.ping_group_range: "0 2147483647"
+    ports: ["8940:8940", "5514:5514/udp", "5514:5514/tcp"]
+    environment:
+      CACTIX_DATABASE_URL: postgresql+psycopg://cactix:${DB_PASSWORD:?set DB_PASSWORD}@db:5432/cactix
+      CACTIX_ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD}
+    volumes: ["app_data:/app/data"]
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: cactix
+      POSTGRES_USER: cactix
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD}
+    volumes: ["db_data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cactix -d cactix"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+volumes:
+  app_data:
+  db_data:

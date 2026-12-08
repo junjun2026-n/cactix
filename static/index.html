@@ -1,0 +1,7 @@
+<!doctype html>
+<!-- 文件名称：index.html | 生成/修改日期：2026-11-27 | 版本：v0.261115 | 作者：JUN
+备注：本程序由AI辅助完成。用途：监控管理页面；注意：图表依赖本地uPlot资源。 -->
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cactix</title><link rel="stylesheet" href="/static/vendor/uPlot.min.css"><link rel="stylesheet" href="/static/app.css"></head>
+<body><div id="login" class="login"><form id="loginForm"><h1>Cactix</h1><p>轻量网络监控</p><label>用户名<input name="username" value="admin" autocomplete="username"></label><label>密码<input name="password" type="password" autocomplete="current-password"></label><button>登录</button><div id="loginError" class="error"></div></form></div>
+<div id="app" hidden><aside><div class="brand"><span>◉</span><b id="brand">Cactix</b></div><nav><button data-page="overview" class="active">监控总览</button><button data-page="devices">设备与接口</button><button data-page="alerts">告警</button><button data-page="settings">系统配置</button></nav><button id="logout" class="logout">退出登录</button></aside><main><header><div><h2 id="pageTitle">监控总览</h2><small id="clock"></small></div><button id="refresh" class="secondary">刷新</button></header><section id="content"></section></main></div>
+<div id="modal" class="modal" hidden><div class="modal-card"><button id="modalClose" class="x">×</button><h3 id="modalTitle"></h3><div id="modalBody"></div></div></div><script src="/static/vendor/uPlot.iife.min.js"></script><script src="/static/app.js"></script></body></html>

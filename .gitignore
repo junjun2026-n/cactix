@@ -1,0 +1,16 @@
+.venv/
+data/
+runtime/
+__pycache__/
+.pytest_cache/
+.env
+*.pyc
+frontend/node_modules/
+
+.env.*
+!.env.example
+*.key
+*.pem
+*.sqlite*
+upstream/
+static/ui/

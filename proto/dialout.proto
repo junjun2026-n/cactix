@@ -1,0 +1,11 @@
+// 文件名称：dialout.proto | 生成/修改日期：2026-11-27 | 版本：v0.261115 | 作者：JUN
+// 备注：本程序由AI辅助完成。用途：Cactix适配器推送协议；注意：不是厂商原生Dial-out协议。
+syntax = "proto3";
+package cactix.telemetry.v1;
+import "gnmi.proto";
+service Receiver {
+  // 每个消息为完整状态快照，不接受增量更新；GetResponse.notification 中携带数据。
+  rpc PushState(stream gnmi.GetResponse) returns (gnmi.GetResponse);
+  // 每个消息为完整配置快照，与状态分开推送。
+  rpc PushConfig(stream gnmi.GetResponse) returns (gnmi.GetResponse);
+}
